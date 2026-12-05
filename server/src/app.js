@@ -80,7 +80,7 @@ export function createApp() {
 
   app.get('/api/files/:id', requireAuth, async (req, res) => {
     const db = await readDb();
-    const file = db.files.find((f) => f.id === req.params.id);
+    const file = db.files.find((f) => f.id === req.params.id && f.ownerId === req.userId);
     if (!file) return res.status(404).json({ error: 'FILE_NOT_FOUND' });
     res.json({ file });
   });

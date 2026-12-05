@@ -263,3 +263,19 @@ test('webhook with wrong length signature is rejected without crashing', async (
   assert.equal(res.status, 401);
   assert.equal((await res.json()).error, 'BAD_SIGNATURE');
 });
+
+test('user can read their own file', async () => {
+  const token = await login('asha@test.com');
+  const r = await call('GET', '/api/files/f_1001', { token });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.file.id, 'f_1001');
+});
+
+test('reading another users file returns same 404 as missing file', async () => {
+  const token = await login('ravi@test.com');
+  const other = await call('GET', '/api/files/f_1001', { token });
+  const missing = await call('GET', '/api/files/f_missing', { token });
+  assert.equal(other.status, 404);
+  assert.equal(missing.status, 404);
+  assert.deepEqual(other.body, missing.body);
+});

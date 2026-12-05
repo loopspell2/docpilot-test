@@ -15,7 +15,7 @@ pending
 ### Part C (security)
 - Token: auth tokens are now signed with HMAC SHA256 and expire after 7 days. The secret comes from `TOKEN_SECRET`. Four tests added (plain base64 token, valid token, tampered token, expired token).
 - Webhook: the signature is now always required and compared with `timingSafeEqual`. The hardcoded secret is removed and `WEBHOOK_SECRET` comes from the environment. Three tests added.
-- File ownership (IDOR): pending
+- File ownership (IDOR): `GET /api/files/:id` now looks up the file by id and owner together, so someone else's file and a missing file give the same 404. I also checked files list, tools run, jobs and create-order, and they already filter by the logged in user. Two tests added.
 - Rate limiting: pending
 
 ### Part D and E
@@ -50,7 +50,7 @@ pending
 |---|---|---|---|---|
 | 1 | Auth token is just base64 of the userId, with no signature and no expiry (auth.js) | Anyone can make a token for any user id and act as that user | Critical | fixed: HMAC signed token, 7 day expiry, secret from TOKEN_SECRET env (random at startup if not set, so restart logs everyone out) |
 | 2 | Webhook signature check is skipped if the `x-signature` header is missing, and it uses `!==` (app.js around L155) | Anyone can call the webhook without a signature and mark orders as paid, giving free credits | Critical | fixed: signature is always required, compared with timingSafeEqual, wrong length returns 401 without crashing |
-| 3 | `GET /api/files/:id` does not check the owner (IDOR) | A logged in user can read another user's file by changing the id | High | pending |
+| 3 | `GET /api/files/:id` does not check the owner (IDOR) | A logged in user can read another user's file by changing the id | High | fixed: file is found by id and owner together, same 404 for other user's file and missing file |
 | 4 | Hardcoded fallback webhook secret `whsec_test_123` (config.js) | If the real secret is not set, anyone who knows this default can sign fake webhooks | High | fixed: hardcoded secret removed, WEBHOOK_SECRET from env (random at startup if not set). To run `npm run pay` locally set the same WEBHOOK_SECRET in both the server terminal and the pay terminal |
 | 5 | No rate limiting on login and signup | Password guessing, and farming referral credits | Medium | pending |
 | 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error on that request | Low | pending |
