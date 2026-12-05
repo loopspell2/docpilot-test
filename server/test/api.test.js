@@ -162,3 +162,19 @@ test('concurrent webhooks for the same order only grant credits once', async () 
   const after = (await call('GET', '/api/me', { token })).body.user.credits;
   assert.equal(after, before + 10);
 });
+
+test('jobs history returns newest first and pages without skipping', async () => {
+  const token = await login('asha@test.com');
+  const p1 = await call('GET', '/api/jobs?page=1&limit=10', { token });
+  const p2 = await call('GET', '/api/jobs?page=2&limit=10', { token });
+  assert.equal(p1.status, 200);
+  assert.equal(p2.status, 200);
+  assert.equal(p1.body.items.length, 10);
+  assert.equal(p1.body.items.length + p2.body.items.length, p1.body.total);
+  const all = [...p1.body.items, ...p2.body.items];
+  for (let i = 1; i < all.length; i++) {
+    assert.ok(all[i - 1].createdAt >= all[i].createdAt);
+  }
+  const ids = new Set(all.map((j) => j.id));
+  assert.equal(ids.size, p1.body.total);
+});
