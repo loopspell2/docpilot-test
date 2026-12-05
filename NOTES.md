@@ -7,7 +7,7 @@
 - Bug 2 (expired plan): `isPlanActive` compared `planExpiresAt` (milliseconds) with `Date.now() / 1000` (seconds), so an expired plan always looked active. Now it compares with `Date.now()`. Added two tests: an expired plan with 0 credits gets 402, and an active plan runs without losing credits.
 - Bug 3 (webhook twice): the webhook never checked if the order was already paid, so a repeated webhook added credits again. Now if the order is already paid it returns ok and does nothing. The order check, the credit change and the write run inside the same lock as tool runs, so two webhooks at the same moment also cannot both add credits. Added two tests (repeat webhook, and simultaneous webhooks), both give only 10 credits.
 - Bug 4 (history order): the jobs were already sorted newest first, but the page start was `page * limit`, so page 1 skipped the newest runs. Changed it to `(page - 1) * limit`. The web app already sends page 1 as 1. Added a test with asha's 14 runs that checks newest first, and that page 1 and page 2 do not repeat or skip any run.
-- Bug 5 (credits not updating on screen): pending
+- Bug 5 (credits not updating on screen): after a run, the dashboard reloaded the history but never updated the credits in `me`. The run response already has the new credits, so now `run()` sets them in state right away, with no extra request. Buying a pack only makes an unpaid order, and the existing refresh button already reloads credits after payment, so no change was needed there. The web app has no test setup, so I checked this by hand in the browser (asha goes from 3 to 2 credits without refresh).
 
 ### Part B (referral)
 pending
@@ -52,4 +52,5 @@ pending
 | 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error and a crash on that request | Low | pending |
 | 7 | The lock for credits works in one process only | If the app runs on more than one server, double spending is possible again | Low | noted only |
 
-Still to check: password hashing, password hash in responses, CORS, mass assignment, error messages that show too much.
+Checked and found OK: passwords use scrypt with a random salt and timingSafeEqual, `publicUser` removes the password hash from responses, signup does not take credits or plan from the request body, and errors return only `SERVER_ERROR` with no stack trace.
+Other findings: no CORS setup and no request rate limit (only the default 100 KB body limit); all seed users share the password `test1234` (low, only a risk if the seed is run on a real server); `requireAuth` does not check that the user in the token still exists.

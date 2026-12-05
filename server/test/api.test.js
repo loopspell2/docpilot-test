@@ -11,6 +11,7 @@ process.env.DB_PATH = path.join(dir, 'db.json');
 const { buildSeed } = await import('../src/seedData.js');
 const { createApp } = await import('../src/app.js');
 const { config } = await import('../src/config.js');
+const { issueToken } = await import('../src/auth.js');
 
 let server;
 let base;
@@ -177,4 +178,88 @@ test('jobs history returns newest first and pages without skipping', async () =>
   }
   const ids = new Set(all.map((j) => j.id));
   assert.equal(ids.size, p1.body.total);
+});
+
+test('plain base64 userId token is rejected', async () => {
+  const fake = Buffer.from('u_asha').toString('base64');
+  const r = await call('GET', '/api/me', { token: fake });
+  assert.equal(r.status, 401);
+});
+
+test('valid signed token works', async () => {
+  const token = await login('asha@test.com');
+  const r = await call('GET', '/api/me', { token });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.user.id, 'u_asha');
+});
+
+test('tampered token is rejected', async () => {
+  const token = await login('asha@test.com');
+  const last = token.at(-1) === 'a' ? 'b' : 'a';
+  const tampered = token.slice(0, -1) + last;
+  const r = await call('GET', '/api/me', { token: tampered });
+  assert.equal(r.status, 401);
+});
+
+test('expired token is rejected', async () => {
+  const expired = issueToken('u_asha', -1000);
+  const r = await call('GET', '/api/me', { token: expired });
+  assert.equal(r.status, 401);
+});
+
+test('webhook without signature is rejected and order stays unpaid', async () => {
+  const token = await login('ravi@test.com');
+  const before = (await call('GET', '/api/me', { token })).body.user.credits;
+  const order = await call('POST', '/api/payments/create-order', { token, body: { pack: 'pack10' } });
+  assert.equal(order.status, 201);
+  const body = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: order.body.order.id, paymentId: 'pay_nosig' },
+  });
+  const bad = await fetch(base + '/api/payments/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  });
+  assert.equal(bad.status, 401);
+  assert.equal((await bad.json()).error, 'BAD_SIGNATURE');
+  const mid = (await call('GET', '/api/me', { token })).body.user.credits;
+  assert.equal(mid, before);
+  const sig = crypto.createHmac('sha256', config.webhookSecret).update(body).digest('hex');
+  const good = await fetch(base + '/api/payments/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': sig },
+    body,
+  });
+  assert.equal(good.status, 200);
+  const after = (await call('GET', '/api/me', { token })).body.user.credits;
+  assert.equal(after, before + 10);
+});
+
+test('webhook with wrong signature is rejected', async () => {
+  const body = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: 'order_x', paymentId: 'pay_x' },
+  });
+  const res = await fetch(base + '/api/payments/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': '0'.repeat(64) },
+    body,
+  });
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'BAD_SIGNATURE');
+});
+
+test('webhook with wrong length signature is rejected without crashing', async () => {
+  const body = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: 'order_x', paymentId: 'pay_x' },
+  });
+  const res = await fetch(base + '/api/payments/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': 'short' },
+    body,
+  });
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'BAD_SIGNATURE');
 });

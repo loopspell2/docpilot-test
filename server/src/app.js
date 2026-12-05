@@ -163,9 +163,11 @@ export function createApp() {
   // Called by the payment gateway (server to server), not by our app.
   app.post('/api/payments/webhook', async (req, res) => {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
-    const signature = req.get('x-signature');
+    const signature = req.get('x-signature') || '';
     const expected = crypto.createHmac('sha256', config.webhookSecret).update(raw).digest('hex');
-    if (signature && signature !== expected) {
+    const a = Buffer.from(signature, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
       return res.status(401).json({ error: 'BAD_SIGNATURE' });
     }
 
