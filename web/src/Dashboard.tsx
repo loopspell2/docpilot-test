@@ -14,6 +14,7 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [busyFile, setBusyFile] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [order, setOrder] = useState<Order | null>(null);
+  const [copyStatus, setCopyStatus] = useState('');
 
   async function loadMe() {
     try {
@@ -67,6 +68,17 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
     setOrder(order);
   }
 
+  async function copyReferral() {
+    if (!me?.referralCode) return;
+    try {
+      await navigator.clipboard.writeText(me.referralCode);
+      setCopyStatus('Copied');
+    } catch {
+      setCopyStatus('Copy failed');
+    }
+    setTimeout(() => setCopyStatus(''), 2000);
+  }
+
   if (!me) return <div className="center muted">Loading…</div>;
 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -92,6 +104,16 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
           {me.planActive && me.planExpiresAt && (
             <div className="muted small">till {new Date(me.planExpiresAt).toLocaleString()}</div>
           )}
+        </div>
+        <div>
+          <div className="muted">Referral code</div>
+          <div className="row">
+            <code>{me.referralCode}</code>
+            <button className="link" onClick={copyReferral}>
+              Copy
+            </button>
+          </div>
+          {copyStatus && <div className="muted small">{copyStatus}</div>}
         </div>
         <div className="buy">
           <button onClick={() => buy('pack10')}>₹9 · 10 tasks</button>

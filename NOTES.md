@@ -17,7 +17,8 @@ Step 1 done: `newReferralCode` (crypto.randomInt over A-Z and 0-9, retries until
 Step 2 done: signup reads `referralCode` first and `ref` as fallback, trims and uppercases it, and treats an empty code as no code. An unknown code returns 400 INVALID_REFERRAL_CODE before any user is created. A valid code gives the new user 8 credits and sets `referredBy`. The referrer gets +5 and `referralCount` goes up only while `referralCount` is below 20. The whole signup runs inside the same lock as tool runs and the webhook. Four tests added.
 Known small issue: if `referralCode` is an empty string and `ref` has a valid code, `??` picks the empty string and the referral is ignored.
 Also, the web app has no signup screen yet, so the referral code can only be sent through the API for now.
-Dashboard Copy button: pending
+
+Step 3 done: `referralCode` added to the `User` type in api.ts, and the dashboard shows the code with a Copy button that shows "Copied" or "Copy failed" for 2 seconds. The clipboard only works on localhost or HTTPS. The login screen has no signup form, so I did not build one, as the task does not ask for it. The web folder has no tests, so I checked this by hand and ran the typecheck.
 
 ### Part C (security)
 - Token: auth tokens are now signed with HMAC SHA256 and expire after 7 days. The secret comes from `TOKEN_SECRET`. Four tests added (plain base64 token, valid token, tampered token, expired token).
@@ -42,6 +43,7 @@ pending
 - If `TOKEN_SECRET` or `WEBHOOK_SECRET` is not set, a random secret is made when the server starts. This means everyone is logged out after a restart. To run `npm run pay` locally, the same `WEBHOOK_SECRET` must be set in both the server terminal and the pay terminal.
 
 ## Part B: Referral abuse thoughts
+Done in code: invalid codes are rejected before any user is created, codes are normalised to uppercase, the 20 reward limit is counted inside the lock, and `referredBy` is only set inside signup. Not done: self referral, fake or disposable emails, and per IP limits (see the list above).
 - Self referral: a user signs up again with their own code. Block it by not allowing the same email, and by checking the signup IP and device where possible.
 - Fake accounts: someone makes many accounts (or uses disposable emails) to farm 5 credits each time. Needs email verification and a limit per IP.
 - Same IP or device signing up again and again: needs rate limiting on signup.

@@ -6,6 +6,7 @@ export type User = {
   plan: string | null;
   planExpiresAt: number | null;
   planActive: boolean;
+  referralCode: string;
 };
 
 export type FileItem = { id: string; ownerId: string; name: string; sizeKb: number; pages: number };
