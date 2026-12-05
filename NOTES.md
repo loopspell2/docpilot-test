@@ -4,7 +4,7 @@
 
 ### Part A
 - Bug 1 (negative credits): the check was `credits < 0`, so a user with 0 credits could still run a tool. Changed it to `<= 0`. Also, the credit check and the deduction were far apart (processFile takes 300ms), so two requests at the same time could both pass. Now the fresh read, the check, the deduction and the write happen one request at a time. Returns 402 NO_CREDITS. Two tests added.
-- Bug 2 (expired plan): pending
+- Bug 2 (expired plan): `isPlanActive` compared `planExpiresAt` (milliseconds) with `Date.now() / 1000` (seconds), so an expired plan always looked active. Now it compares with `Date.now()`. Added two tests: an expired plan with 0 credits gets 402, and an active plan runs without losing credits.
 - Bug 3 (webhook twice): pending
 - Bug 4 (history order): pending
 - Bug 5 (credits not updating on screen): pending

@@ -178,22 +178,28 @@ export function createApp() {
     if (event.type !== 'payment.captured') return res.json({ ok: true, ignored: true });
 
     const { orderId, paymentId } = event.data || {};
-    const db = await readDb();
-    const order = db.orders.find((o) => o.id === orderId);
-    if (!order) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    const run = lock.then(async () => {
+      const db = await readDb();
+      const order = db.orders.find((o) => o.id === orderId);
+      if (!order) return { status: 404, body: { error: 'ORDER_NOT_FOUND' } };
+      if (order.status === 'paid') return { status: 200, body: { ok: true } };
 
-    const user = db.users.find((u) => u.id === order.userId);
-    const pack = PACKS[order.pack];
-    if (pack.credits) user.credits += pack.credits;
-    if (pack.days) {
-      user.plan = order.pack;
-      user.planExpiresAt = Date.now() + pack.days * DAY_MS;
-    }
-    order.status = 'paid';
-    order.paymentId = paymentId;
-    db.payments.push({ id: paymentId, orderId, amount: order.amount, at: Date.now() });
-    await writeDb(db);
-    res.json({ ok: true });
+      const user = db.users.find((u) => u.id === order.userId);
+      const pack = PACKS[order.pack];
+      if (pack.credits) user.credits += pack.credits;
+      if (pack.days) {
+        user.plan = order.pack;
+        user.planExpiresAt = Date.now() + pack.days * DAY_MS;
+      }
+      order.status = 'paid';
+      order.paymentId = paymentId;
+      db.payments.push({ id: paymentId, orderId, amount: order.amount, at: Date.now() });
+      await writeDb(db);
+      return { status: 200, body: { ok: true } };
+    });
+    lock = run.catch(() => {});
+    const result = await run;
+    res.status(result.status).json(result.body);
   });
 
   app.use((err, req, res, next) => {
