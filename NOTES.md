@@ -26,13 +26,18 @@ Step 3 done: `referralCode` added to the `User` type in api.ts, and the dashboar
 - File ownership (IDOR): `GET /api/files/:id` now looks up the file by id and owner together, so someone else's file and a missing file give the same 404. I also checked files list, tools run, jobs and create-order, and they already filter by the logged in user. Two tests added.
 - Rate limiting: login and signup allow 10 requests per minute per IP, then return 429 TOO_MANY_REQUESTS. It is a Map in memory, written by hand, and expired entries are removed on each request. The limit can be changed with `AUTH_RATE_LIMIT` (tests set it to 1000). It resets when the server restarts, and behind a proxy `req.ip` may be the same for everyone unless `trust proxy` is set.
 - Missing user: `POST /api/tools/run` crashed with a 500 when the token was valid but the user no longer existed. It now returns 401 UNAUTHORIZED. `GET /api/me` already did this.
+Note: `newReferralCode` lives in auth.js only to avoid a circular import between db.js and seedData.js.
 
 ### Part D and E
 Part D: done, answers are in part-d-code-review/ANSWERS.md. I did not run the code, only read it. I checked my answers for the four ride offer inputs by tracing the code step by step.
 Part E: done, answer is in part-e-incident/ANSWER.md. Cause is that the new read rule replaced the user condition with only isAdmin(). Fix is to roll back first, then use `isAdmin() || owner` and test rules in the emulator before deploying.
 
 ## What I did not finish
-pending
+- The web app has no signup screen, so the referral code can only be sent through the API (the task did not ask for one).
+- Referral abuse protections beyond the 20 limit and the signup rate limit are not built: self referral, disposable emails, per device limits.
+- No real file upload and download exists in this app, so there was nothing to review for path traversal or file type checks.
+- No tests for the web app, because the web folder has no test setup.
+- The credit lock and the rate limit work in one server process only.
 
 ## What I would do next
 - Move from the JSON file to a real database so that credit changes can be done in one safe transaction
