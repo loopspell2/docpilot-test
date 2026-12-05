@@ -9,5 +9,5 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function isPlanActive(user) {
   if (!user.plan || !user.planExpiresAt) return false;
-  return user.planExpiresAt > Math.floor(Date.now() / 1000);
+  return user.planExpiresAt > Date.now();
 }
