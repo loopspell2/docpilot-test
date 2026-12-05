@@ -29,7 +29,7 @@ Step 3 done: `referralCode` added to the `User` type in api.ts, and the dashboar
 
 ### Part D and E
 Part D: done, answers are in part-d-code-review/ANSWERS.md. I did not run the code, only read it. I checked my answers for the four ride offer inputs by tracing the code step by step.
-Part E: pending
+Part E: done, answer is in part-e-incident/ANSWER.md. Cause is that the new read rule replaced the user condition with only isAdmin(). Fix is to roll back first, then use `isAdmin() || owner` and test rules in the emulator before deploying.
 
 ## What I did not finish
 pending
