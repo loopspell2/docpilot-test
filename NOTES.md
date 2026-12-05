@@ -13,7 +13,10 @@
 pending
 
 ### Part C (security)
-pending, see findings below
+- Token: auth tokens are now signed with HMAC SHA256 and expire after 7 days. The secret comes from `TOKEN_SECRET`. Four tests added (plain base64 token, valid token, tampered token, expired token).
+- Webhook: the signature is now always required and compared with `timingSafeEqual`. The hardcoded secret is removed and `WEBHOOK_SECRET` comes from the environment. Three tests added.
+- File ownership (IDOR): pending
+- Rate limiting: pending
 
 ### Part D and E
 pending
@@ -23,12 +26,13 @@ pending
 
 ## What I would do next
 - Move from the JSON file to a real database so that credit changes can be done in one safe transaction
-- Use proper signed tokens (JWT) with an expiry
 - Add rate limiting on login and signup
+- Make `requireAuth` check that the user in the token still exists
 - Add real file upload and download with size and type checks
 
 ## Assumptions
 - The lock used in Bug 1 only works when there is one server process. This is fine for the JSON file storage used here, but it would not be enough if the app ran on many servers.
+- If `TOKEN_SECRET` or `WEBHOOK_SECRET` is not set, a random secret is made when the server starts. This means everyone is logged out after a restart. To run `npm run pay` locally, the same `WEBHOOK_SECRET` must be set in both the server terminal and the pay terminal.
 
 ## Part B: Referral abuse thoughts
 - Self referral: a user signs up again with their own code. Block it by not allowing the same email, and by checking the signup IP and device where possible.
@@ -44,13 +48,14 @@ pending
 
 | # | Problem | How someone can misuse it | Severity | Status |
 |---|---|---|---|---|
-| 1 | Auth token is just base64 of the userId, with no signature and no expiry (auth.js) | Anyone can make a token for any user id and act as that user | Critical | pending |
-| 2 | Webhook signature check is skipped if the `x-signature` header is missing, and it uses `!==` (app.js around L155) | Anyone can call the webhook without a signature and mark orders as paid, giving free credits | Critical | pending |
+| 1 | Auth token is just base64 of the userId, with no signature and no expiry (auth.js) | Anyone can make a token for any user id and act as that user | Critical | fixed: HMAC signed token, 7 day expiry, secret from TOKEN_SECRET env (random at startup if not set, so restart logs everyone out) |
+| 2 | Webhook signature check is skipped if the `x-signature` header is missing, and it uses `!==` (app.js around L155) | Anyone can call the webhook without a signature and mark orders as paid, giving free credits | Critical | fixed: signature is always required, compared with timingSafeEqual, wrong length returns 401 without crashing |
 | 3 | `GET /api/files/:id` does not check the owner (IDOR) | A logged in user can read another user's file by changing the id | High | pending |
-| 4 | Hardcoded fallback webhook secret `whsec_test_123` (config.js) | If the real secret is not set, anyone who knows this default can sign fake webhooks | High | pending |
+| 4 | Hardcoded fallback webhook secret `whsec_test_123` (config.js) | If the real secret is not set, anyone who knows this default can sign fake webhooks | High | fixed: hardcoded secret removed, WEBHOOK_SECRET from env (random at startup if not set). To run `npm run pay` locally set the same WEBHOOK_SECRET in both the server terminal and the pay terminal |
 | 5 | No rate limiting on login and signup | Password guessing, and farming referral credits | Medium | pending |
-| 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error and a crash on that request | Low | pending |
+| 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error on that request | Low | pending |
 | 7 | The lock for credits works in one process only | If the app runs on more than one server, double spending is possible again | Low | noted only |
 
 Checked and found OK: passwords use scrypt with a random salt and timingSafeEqual, `publicUser` removes the password hash from responses, signup does not take credits or plan from the request body, and errors return only `SERVER_ERROR` with no stack trace.
+
 Other findings: no CORS setup and no request rate limit (only the default 100 KB body limit); all seed users share the password `test1234` (low, only a risk if the seed is run on a real server); `requireAuth` does not check that the user in the token still exists.
