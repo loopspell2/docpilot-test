@@ -24,17 +24,19 @@ Step 3 done: `referralCode` added to the `User` type in api.ts, and the dashboar
 - Token: auth tokens are now signed with HMAC SHA256 and expire after 7 days. The secret comes from `TOKEN_SECRET`. Four tests added (plain base64 token, valid token, tampered token, expired token).
 - Webhook: the signature is now always required and compared with `timingSafeEqual`. The hardcoded secret is removed and `WEBHOOK_SECRET` comes from the environment. Three tests added.
 - File ownership (IDOR): `GET /api/files/:id` now looks up the file by id and owner together, so someone else's file and a missing file give the same 404. I also checked files list, tools run, jobs and create-order, and they already filter by the logged in user. Two tests added.
-- Rate limiting: pending
+- Rate limiting: login and signup allow 10 requests per minute per IP, then return 429 TOO_MANY_REQUESTS. It is a Map in memory, written by hand, and expired entries are removed on each request. The limit can be changed with `AUTH_RATE_LIMIT` (tests set it to 1000). It resets when the server restarts, and behind a proxy `req.ip` may be the same for everyone unless `trust proxy` is set.
+- Missing user: `POST /api/tools/run` crashed with a 500 when the token was valid but the user no longer existed. It now returns 401 UNAUTHORIZED. `GET /api/me` already did this.
 
 ### Part D and E
-pending
+Part D: done, answers are in part-d-code-review/ANSWERS.md. I did not run the code, only read it. I checked my answers for the four ride offer inputs by tracing the code step by step.
+Part E: pending
 
 ## What I did not finish
 pending
 
 ## What I would do next
 - Move from the JSON file to a real database so that credit changes can be done in one safe transaction
-- Add rate limiting on login and signup
+- Use a shared store (like Redis) for rate limiting so it survives restarts and works on many servers
 - Make `requireAuth` check that the user in the token still exists
 - Add real file upload and download with size and type checks
 
@@ -61,8 +63,8 @@ Done in code: invalid codes are rejected before any user is created, codes are n
 | 2 | Webhook signature check is skipped if the `x-signature` header is missing, and it uses `!==` (app.js around L155) | Anyone can call the webhook without a signature and mark orders as paid, giving free credits | Critical | fixed: signature is always required, compared with timingSafeEqual, wrong length returns 401 without crashing |
 | 3 | `GET /api/files/:id` does not check the owner (IDOR) | A logged in user can read another user's file by changing the id | High | fixed: file is found by id and owner together, same 404 for other user's file and missing file |
 | 4 | Hardcoded fallback webhook secret `whsec_test_123` (config.js) | If the real secret is not set, anyone who knows this default can sign fake webhooks | High | fixed: hardcoded secret removed, WEBHOOK_SECRET from env (random at startup if not set). To run `npm run pay` locally set the same WEBHOOK_SECRET in both the server terminal and the pay terminal |
-| 5 | No rate limiting on login and signup | Password guessing, and farming referral credits | Medium | pending |
-| 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error on that request | Low | pending |
+| 5 | No rate limiting on login and signup | Password guessing, and farming referral credits | Medium | fixed: 10 requests per minute per IP on login and signup, 429 after that (in memory, resets on restart) |
+| 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error on that request | Low | fixed: tools/run returns 401 when the user in the token does not exist |
 | 7 | The lock for credits works in one process only | If the app runs on more than one server, double spending is possible again | Low | noted only |
 
 Checked and found OK: passwords use scrypt with a random salt and timingSafeEqual, `publicUser` removes the password hash from responses, signup does not take credits or plan from the request body, and errors return only `SERVER_ERROR` with no stack trace.
