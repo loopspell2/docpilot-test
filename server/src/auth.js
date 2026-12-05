@@ -1,6 +1,20 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 
+const REF_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+export function newReferralCode(used = new Set()) {
+  let code;
+  do {
+    code = '';
+    for (let i = 0; i < 6; i++) {
+      code += REF_CHARS[crypto.randomInt(REF_CHARS.length)];
+    }
+  } while (used.has(code));
+  used.add(code);
+  return code;
+}
+
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 32).toString('hex');

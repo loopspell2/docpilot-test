@@ -10,7 +10,8 @@
 - Bug 5 (credits not updating on screen): after a run, the dashboard reloaded the history but never updated the credits in `me`. The run response already has the new credits, so now `run()` sets them in state right away, with no extra request. Buying a pack only makes an unpaid order, and the existing refresh button already reloads credits after payment, so no change was needed there. The web app has no test setup, so I checked this by hand in the browser (asha goes from 3 to 2 credits without refresh).
 
 ### Part B (referral)
-pending
+Plan done (read only). Codes are made with crypto.randomInt over A-Z and 0-9 and checked for uniqueness. Existing users get a code when the server loads the db and finds users without one. Signup runs inside the same lock as tool runs and the webhook, so the 20 reward limit holds under simultaneous signups. Stored per user: `referralCode`, `referredBy`, `referralCount`. If both `referralCode` and `ref` are sent, `referralCode` is used. Codes are trimmed and uppercased, empty codes count as no code.
+Implementation: pending
 
 ### Part C (security)
 - Token: auth tokens are now signed with HMAC SHA256 and expire after 7 days. The secret comes from `TOKEN_SECRET`. Four tests added (plain base64 token, valid token, tampered token, expired token).

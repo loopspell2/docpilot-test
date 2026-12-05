@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -12,6 +12,7 @@ const { buildSeed } = await import('../src/seedData.js');
 const { createApp } = await import('../src/app.js');
 const { config } = await import('../src/config.js');
 const { issueToken } = await import('../src/auth.js');
+const { readDb, resetDbCache } = await import('../src/db.js');
 
 let server;
 let base;
@@ -278,4 +279,47 @@ test('reading another users file returns same 404 as missing file', async () => 
   assert.equal(other.status, 404);
   assert.equal(missing.status, 404);
   assert.deepEqual(other.body, missing.body);
+});
+
+test('seeded users have unique 6-char referral codes', () => {
+  const { users } = buildSeed();
+  const codes = users.map((u) => u.referralCode);
+  for (const code of codes) {
+    assert.match(code, /^[A-Z0-9]{6}$/);
+  }
+  assert.equal(new Set(codes).size, users.length);
+});
+
+test('GET /api/me returns user referralCode', async () => {
+  const token = await login('asha@test.com');
+  const r = await call('GET', '/api/me', { token });
+  assert.equal(r.status, 200);
+  assert.match(r.body.user.referralCode, /^[A-Z0-9]{6}$/);
+});
+
+test('loading db fills missing referral codes and keeps existing ones', async () => {
+  const backup = await readFile(process.env.DB_PATH, 'utf8');
+  try {
+    const oldDb = {
+      users: [
+        { id: 'u_1', name: 'One', email: 'one@test.com', credits: 3 },
+        { id: 'u_2', name: 'Two', email: 'two@test.com', credits: 3, referralCode: 'KEEP99' },
+      ],
+      files: [],
+      jobs: [],
+      orders: [],
+      payments: [],
+    };
+    await writeFile(process.env.DB_PATH, JSON.stringify(oldDb));
+    resetDbCache();
+    const loaded = await readDb();
+    assert.match(loaded.users[0].referralCode, /^[A-Z0-9]{6}$/);
+    assert.equal(loaded.users[1].referralCode, 'KEEP99');
+    const saved = JSON.parse(await readFile(process.env.DB_PATH, 'utf8'));
+    assert.equal(saved.users[0].referralCode, loaded.users[0].referralCode);
+    assert.equal(saved.users[1].referralCode, 'KEEP99');
+  } finally {
+    await writeFile(process.env.DB_PATH, backup);
+    resetDbCache();
+  }
 });
