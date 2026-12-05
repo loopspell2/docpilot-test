@@ -66,3 +66,24 @@ test('running a tool uses one credit', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.credits, before - 1);
 });
+
+test('user with 0 credits cannot run a tool', async () => {
+  const token = await login('ravi@test.com');
+  const r = await call('POST', '/api/tools/run', { token, body: { tool: 'compress', fileId: 'f_1003' } });
+  assert.equal(r.status, 402);
+  assert.equal(r.body.error, 'NO_CREDITS');
+  const me = await call('GET', '/api/me', { token });
+  assert.equal(me.body.user.credits, 0);
+});
+
+test('concurrent tool runs with 1 credit only succeed once', async () => {
+  const token = await login('kiran@test.com');
+  const [r1, r2] = await Promise.all([
+    call('POST', '/api/tools/run', { token, body: { tool: 'compress', fileId: 'f_1005' } }),
+    call('POST', '/api/tools/run', { token, body: { tool: 'ocr', fileId: 'f_1005' } }),
+  ]);
+  const statuses = [r1.status, r2.status].sort();
+  assert.deepEqual(statuses, [200, 402]);
+  const me = await call('GET', '/api/me', { token });
+  assert.equal(me.body.user.credits, 0);
+});

@@ -1,0 +1,55 @@
+# NOTES
+
+## What I did
+
+### Part A
+- Bug 1 (negative credits): the check was `credits < 0`, so a user with 0 credits could still run a tool. Changed it to `<= 0`. Also, the credit check and the deduction were far apart (processFile takes 300ms), so two requests at the same time could both pass. Now the fresh read, the check, the deduction and the write happen one request at a time. Returns 402 NO_CREDITS. Two tests added.
+- Bug 2 (expired plan): pending
+- Bug 3 (webhook twice): pending
+- Bug 4 (history order): pending
+- Bug 5 (credits not updating on screen): pending
+
+### Part B (referral)
+pending
+
+### Part C (security)
+pending, see findings below
+
+### Part D and E
+pending
+
+## What I did not finish
+pending
+
+## What I would do next
+- Move from the JSON file to a real database so that credit changes can be done in one safe transaction
+- Use proper signed tokens (JWT) with an expiry
+- Add rate limiting on login and signup
+- Add real file upload and download with size and type checks
+
+## Assumptions
+- The lock used in Bug 1 only works when there is one server process. This is fine for the JSON file storage used here, but it would not be enough if the app ran on many servers.
+
+## Part B: Referral abuse thoughts
+- Self referral: a user signs up again with their own code. Block it by not allowing the same email, and by checking the signup IP and device where possible.
+- Fake accounts: someone makes many accounts (or uses disposable emails) to farm 5 credits each time. Needs email verification and a limit per IP.
+- Same IP or device signing up again and again: needs rate limiting on signup.
+- Guessing codes: with 6 characters, someone can try many codes. Needs rate limiting on signup, and the same error for all wrong codes.
+- Upper and lower case: "abc123" and "ABC123" should be the same code. Convert to uppercase before checking.
+- The 20 signup limit can be broken if many signups happen at the same moment. The count and the reward must be done together, one at a time, like the credit lock.
+- Old Android app sends `ref` and the new web app sends `referralCode`. If both are sent with different values, one rule must be fixed (I use `referralCode` first).
+- A referred user must not be referred a second time, and referral should work only at signup.
+
+## Part C: Security findings
+
+| # | Problem | How someone can misuse it | Severity | Status |
+|---|---|---|---|---|
+| 1 | Auth token is just base64 of the userId, with no signature and no expiry (auth.js) | Anyone can make a token for any user id and act as that user | Critical | pending |
+| 2 | Webhook signature check is skipped if the `x-signature` header is missing, and it uses `!==` (app.js around L155) | Anyone can call the webhook without a signature and mark orders as paid, giving free credits | Critical | pending |
+| 3 | `GET /api/files/:id` does not check the owner (IDOR) | A logged in user can read another user's file by changing the id | High | pending |
+| 4 | Hardcoded fallback webhook secret `whsec_test_123` (config.js) | If the real secret is not set, anyone who knows this default can sign fake webhooks | High | pending |
+| 5 | No rate limiting on login and signup | Password guessing, and farming referral credits | Medium | pending |
+| 6 | No null check when the user is not found (app.js) | A deleted user's valid token causes a 500 error and a crash on that request | Low | pending |
+| 7 | The lock for credits works in one process only | If the app runs on more than one server, double spending is possible again | Low | noted only |
+
+Still to check: password hashing, password hash in responses, CORS, mass assignment, error messages that show too much.

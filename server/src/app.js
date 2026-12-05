@@ -20,6 +20,7 @@ function processFile(tool, file) {
 
 export function createApp() {
   const app = express();
+  let lock = Promise.resolve();
 
   // Webhook needs the raw body to check the signature.
   app.use('/api/payments/webhook', express.raw({ type: '*/*' }));
@@ -95,25 +96,37 @@ export function createApp() {
     if (!file) return res.status(404).json({ error: 'FILE_NOT_FOUND' });
 
     const unlimited = isPlanActive(user);
-    if (!unlimited && user.credits < 0) {
+    if (!unlimited && user.credits <= 0) {
       return res.status(402).json({ error: 'NO_CREDITS' });
     }
 
     await processFile(tool, file);
 
-    if (!unlimited) user.credits -= 1;
-    const job = {
-      id: newId('j'),
-      userId: user.id,
-      fileId: file.id,
-      tool,
-      status: 'done',
-      usedCredit: !unlimited,
-      createdAt: Date.now(),
-    };
-    db.jobs.push(job);
-    await writeDb(db);
-    res.json({ job, credits: user.credits });
+    const run = lock.then(async () => {
+      const freshDb = await readDb();
+      const freshUser = freshDb.users.find((u) => u.id === req.userId);
+      const isUnlimited = isPlanActive(freshUser);
+      if (!isUnlimited && freshUser.credits <= 0) {
+        return { error: 'NO_CREDITS' };
+      }
+      if (!isUnlimited) freshUser.credits -= 1;
+      const job = {
+        id: newId('j'),
+        userId: freshUser.id,
+        fileId: file.id,
+        tool,
+        status: 'done',
+        usedCredit: !isUnlimited,
+        createdAt: Date.now(),
+      };
+      freshDb.jobs.push(job);
+      await writeDb(freshDb);
+      return { job, credits: freshUser.credits };
+    });
+    lock = run.catch(() => {});
+    const result = await run;
+    if (result.error) return res.status(402).json({ error: result.error });
+    res.json(result);
   });
 
   app.get('/api/jobs', requireAuth, async (req, res) => {
