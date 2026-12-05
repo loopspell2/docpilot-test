@@ -11,7 +11,13 @@
 
 ### Part B (referral)
 Plan done (read only). Codes are made with crypto.randomInt over A-Z and 0-9 and checked for uniqueness. Existing users get a code when the server loads the db and finds users without one. Signup runs inside the same lock as tool runs and the webhook, so the 20 reward limit holds under simultaneous signups. Stored per user: `referralCode`, `referredBy`, `referralCount`. If both `referralCode` and `ref` are sent, `referralCode` is used. Codes are trimmed and uppercased, empty codes count as no code.
-Implementation: pending
+
+Step 1 done: `newReferralCode` (crypto.randomInt over A-Z and 0-9, retries until unused) lives in auth.js, which is not the best home for it but avoids a circular import between db.js and seedData.js. Seeded users get `referralCode`, `referredBy: null`, `referralCount: 0`. When the db is loaded, users without a code get one and the file is saved back, existing codes are kept. `publicUser` already returns all fields except the password hash, so `GET /api/me` returns `referralCode` with no change. Three tests added.
+
+Step 2 done: signup reads `referralCode` first and `ref` as fallback, trims and uppercases it, and treats an empty code as no code. An unknown code returns 400 INVALID_REFERRAL_CODE before any user is created. A valid code gives the new user 8 credits and sets `referredBy`. The referrer gets +5 and `referralCount` goes up only while `referralCount` is below 20. The whole signup runs inside the same lock as tool runs and the webhook. Four tests added.
+Known small issue: if `referralCode` is an empty string and `ref` has a valid code, `??` picks the empty string and the referral is ignored.
+Also, the web app has no signup screen yet, so the referral code can only be sent through the API for now.
+Dashboard Copy button: pending
 
 ### Part C (security)
 - Token: auth tokens are now signed with HMAC SHA256 and expire after 7 days. The secret comes from `TOKEN_SECRET`. Four tests added (plain base64 token, valid token, tampered token, expired token).

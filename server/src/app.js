@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { readDb, writeDb, newId } from './db.js';
-import { hashPassword, verifyPassword, issueToken, requireAuth } from './auth.js';
+import { hashPassword, verifyPassword, issueToken, requireAuth, newReferralCode } from './auth.js';
 import { PACKS, DAY_MS, isPlanActive } from './plans.js';
 import { config } from './config.js';
 
@@ -30,29 +30,53 @@ export function createApp() {
 
   // ---------- Auth ----------
   app.post('/api/auth/signup', async (req, res) => {
-    const { name, email, password } = req.body || {};
+    const { name, email, password, referralCode, ref } = req.body || {};
     if (!name || !email || !password) return res.status(400).json({ error: 'MISSING_FIELDS' });
     if (String(password).length < 6) return res.status(400).json({ error: 'WEAK_PASSWORD' });
 
-    const db = await readDb();
-    const cleanEmail = String(email).trim().toLowerCase();
-    if (db.users.some((u) => u.email === cleanEmail)) {
-      return res.status(409).json({ error: 'EMAIL_TAKEN' });
-    }
+    const rawCode = referralCode ?? ref;
+    const code = rawCode ? String(rawCode).trim().toUpperCase() : '';
 
-    const user = {
-      id: newId('u'),
-      name: String(name).trim(),
-      email: cleanEmail,
-      passwordHash: hashPassword(String(password)),
-      credits: FREE_CREDITS_ON_SIGNUP,
-      plan: null,
-      planExpiresAt: null,
-      createdAt: Date.now(),
-    };
-    db.users.push(user);
-    await writeDb(db);
-    res.status(201).json({ token: issueToken(user.id), user: publicUser(user) });
+    const run = lock.then(async () => {
+      const db = await readDb();
+      const cleanEmail = String(email).trim().toLowerCase();
+      if (db.users.some((u) => u.email === cleanEmail)) {
+        return { status: 409, body: { error: 'EMAIL_TAKEN' } };
+      }
+
+      let referrer = null;
+      if (code) {
+        referrer = db.users.find((u) => u.referralCode === code);
+        if (!referrer) {
+          return { status: 400, body: { error: 'INVALID_REFERRAL_CODE' } };
+        }
+      }
+
+      const used = new Set(db.users.map((u) => u.referralCode).filter(Boolean));
+      const user = {
+        id: newId('u'),
+        name: String(name).trim(),
+        email: cleanEmail,
+        passwordHash: hashPassword(String(password)),
+        credits: FREE_CREDITS_ON_SIGNUP + (referrer ? 5 : 0),
+        plan: null,
+        planExpiresAt: null,
+        referralCode: newReferralCode(used),
+        referredBy: referrer ? referrer.id : null,
+        referralCount: 0,
+        createdAt: Date.now(),
+      };
+      if (referrer && (referrer.referralCount || 0) < 20) {
+        referrer.credits += 5;
+        referrer.referralCount = (referrer.referralCount || 0) + 1;
+      }
+      db.users.push(user);
+      await writeDb(db);
+      return { status: 201, body: { token: issueToken(user.id), user: publicUser(user) } };
+    });
+    lock = run.catch(() => {});
+    const result = await run;
+    res.status(result.status).json(result.body);
   });
 
   app.post('/api/auth/login', async (req, res) => {

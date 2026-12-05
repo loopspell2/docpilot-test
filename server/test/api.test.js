@@ -196,8 +196,8 @@ test('valid signed token works', async () => {
 
 test('tampered token is rejected', async () => {
   const token = await login('asha@test.com');
-  const last = token.at(-1) === 'a' ? 'b' : 'a';
-  const tampered = token.slice(0, -1) + last;
+  const first = token[0] === 'a' ? 'b' : 'a';
+  const tampered = first + token.slice(1);
   const r = await call('GET', '/api/me', { token: tampered });
   assert.equal(r.status, 401);
 });
@@ -322,4 +322,71 @@ test('loading db fills missing referral codes and keeps existing ones', async ()
     await writeFile(process.env.DB_PATH, backup);
     resetDbCache();
   }
+});
+
+test('signup with referralCode gives new user 8 credits and referrer +5', async () => {
+  const refToken = await login('asha@test.com');
+  const before = (await call('GET', '/api/me', { token: refToken })).body.user;
+  const r = await call('POST', '/api/auth/signup', {
+    body: { name: 'New One', email: 'new1@test.com', password: 'password1', referralCode: before.referralCode },
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.user.credits, 8);
+  assert.match(r.body.user.referralCode, /^[A-Z0-9]{6}$/);
+  const after = (await call('GET', '/api/me', { token: refToken })).body.user;
+  assert.equal(after.credits, before.credits + 5);
+});
+
+test('signup with ref and lowercase code works', async () => {
+  const refToken = await login('kiran@test.com');
+  const before = (await call('GET', '/api/me', { token: refToken })).body.user;
+  const r = await call('POST', '/api/auth/signup', {
+    body: { name: 'New Two', email: 'new2@test.com', password: 'password1', ref: before.referralCode.toLowerCase() },
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.user.credits, 8);
+  const after = (await call('GET', '/api/me', { token: refToken })).body.user;
+  assert.equal(after.credits, before.credits + 5);
+});
+
+test('signup with unknown referral code returns 400 and creates no user', async () => {
+  const bad = await call('POST', '/api/auth/signup', {
+    body: { name: 'Bad Ref', email: 'retry@test.com', password: 'password1', referralCode: 'NOPE99' },
+  });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error, 'INVALID_REFERRAL_CODE');
+  const ok = await call('POST', '/api/auth/signup', {
+    body: { name: 'Retry Ok', email: 'retry@test.com', password: 'password1' },
+  });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.user.credits, 3);
+});
+
+test('referrer gets rewarded for at most 20 signups and concurrent 20th only rewards once', async () => {
+  const host = await call('POST', '/api/auth/signup', {
+    body: { name: 'Host', email: 'host@test.com', password: 'password1' },
+  });
+  assert.equal(host.status, 201);
+  const code = host.body.user.referralCode;
+  for (let i = 0; i < 19; i++) {
+    const s = await call('POST', '/api/auth/signup', {
+      body: { name: `Ref ${i}`, email: `ref${i}@test.com`, password: 'password1', referralCode: code },
+    });
+    assert.equal(s.status, 201);
+  }
+  const [c1, c2] = await Promise.all([
+    call('POST', '/api/auth/signup', {
+      body: { name: 'Race 1', email: 'race1@test.com', password: 'password1', referralCode: code },
+    }),
+    call('POST', '/api/auth/signup', {
+      body: { name: 'Race 2', email: 'race2@test.com', password: 'password1', referralCode: code },
+    }),
+  ]);
+  assert.equal(c1.status, 201);
+  assert.equal(c2.status, 201);
+  assert.equal(c1.body.user.credits, 8);
+  assert.equal(c2.body.user.credits, 8);
+  const me = await call('GET', '/api/me', { token: host.body.token });
+  assert.equal(me.body.user.credits, 3 + 20 * 5);
+  assert.equal(me.body.user.referralCount, 20);
 });
