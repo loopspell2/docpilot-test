@@ -18,6 +18,29 @@ function processFile(tool, file) {
   return new Promise((resolve) => setTimeout(() => resolve({ tool, fileId: file.id }), 300));
 }
 
+function rateLimit() {
+  const hits = new Map();
+  return (req, res, next) => {
+    const limit = config.authRateLimit;
+    if (!limit) return next();
+    const now = Date.now();
+    for (const [key, entry] of hits) {
+      if (entry.resetAt <= now) hits.delete(key);
+    }
+    const ip = req.ip || 'unknown';
+    const entry = hits.get(ip);
+    if (!entry) {
+      hits.set(ip, { count: 1, resetAt: now + 60_000 });
+      return next();
+    }
+    if (entry.count >= limit) {
+      return res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+    }
+    entry.count += 1;
+    next();
+  };
+}
+
 export function createApp() {
   const app = express();
   let lock = Promise.resolve();
@@ -29,7 +52,7 @@ export function createApp() {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
 
   // ---------- Auth ----------
-  app.post('/api/auth/signup', async (req, res) => {
+  app.post('/api/auth/signup', rateLimit(), async (req, res) => {
     const { name, email, password, referralCode, ref } = req.body || {};
     if (!name || !email || !password) return res.status(400).json({ error: 'MISSING_FIELDS' });
     if (String(password).length < 6) return res.status(400).json({ error: 'WEAK_PASSWORD' });
@@ -79,7 +102,7 @@ export function createApp() {
     res.status(result.status).json(result.body);
   });
 
-  app.post('/api/auth/login', async (req, res) => {
+  app.post('/api/auth/login', rateLimit(), async (req, res) => {
     const { email, password } = req.body || {};
     const db = await readDb();
     const user = db.users.find((u) => u.email === String(email || '').trim().toLowerCase());
@@ -116,6 +139,7 @@ export function createApp() {
 
     const db = await readDb();
     const user = db.users.find((u) => u.id === req.userId);
+    if (!user) return res.status(401).json({ error: 'UNAUTHORIZED' });
     const file = db.files.find((f) => f.id === fileId && f.ownerId === user.id);
     if (!file) return res.status(404).json({ error: 'FILE_NOT_FOUND' });
 
@@ -129,9 +153,10 @@ export function createApp() {
     const run = lock.then(async () => {
       const freshDb = await readDb();
       const freshUser = freshDb.users.find((u) => u.id === req.userId);
+      if (!freshUser) return { status: 401, error: 'UNAUTHORIZED' };
       const isUnlimited = isPlanActive(freshUser);
       if (!isUnlimited && freshUser.credits <= 0) {
-        return { error: 'NO_CREDITS' };
+        return { status: 402, error: 'NO_CREDITS' };
       }
       if (!isUnlimited) freshUser.credits -= 1;
       const job = {
@@ -149,7 +174,7 @@ export function createApp() {
     });
     lock = run.catch(() => {});
     const result = await run;
-    if (result.error) return res.status(402).json({ error: result.error });
+    if (result.error) return res.status(result.status).json({ error: result.error });
     res.json(result);
   });
 

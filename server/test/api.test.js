@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const dir = await mkdtemp(path.join(os.tmpdir(), 'docpilot-'));
 process.env.DB_PATH = path.join(dir, 'db.json');
+process.env.AUTH_RATE_LIMIT = '1000';
 
 const { buildSeed } = await import('../src/seedData.js');
 const { createApp } = await import('../src/app.js');
@@ -389,4 +390,70 @@ test('referrer gets rewarded for at most 20 signups and concurrent 20th only rew
   const me = await call('GET', '/api/me', { token: host.body.token });
   assert.equal(me.body.user.credits, 3 + 20 * 5);
   assert.equal(me.body.user.referralCount, 20);
+});
+
+test('login is rate limited after 10 requests per minute', async () => {
+  const prev = config.authRateLimit;
+  config.authRateLimit = 10;
+  const limited = createApp().listen(0);
+  await new Promise((r) => limited.once('listening', r));
+  const url = `http://127.0.0.1:${limited.address().port}/api/auth/login`;
+  try {
+    for (let i = 0; i < 10; i++) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'asha@test.com', password: 'wrong' }),
+      });
+      assert.notEqual(r.status, 429);
+    }
+    const blocked = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'asha@test.com', password: 'wrong' }),
+    });
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, 'TOO_MANY_REQUESTS');
+  } finally {
+    config.authRateLimit = prev;
+    limited.close();
+  }
+});
+
+test('signup is rate limited after 10 requests per minute', async () => {
+  const prev = config.authRateLimit;
+  config.authRateLimit = 10;
+  const limited = createApp().listen(0);
+  await new Promise((r) => limited.once('listening', r));
+  const url = `http://127.0.0.1:${limited.address().port}/api/auth/signup`;
+  try {
+    for (let i = 0; i < 10; i++) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Test', email: 'asha@test.com', password: 'password1' }),
+      });
+      assert.notEqual(r.status, 429);
+    }
+    const blocked = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Test', email: 'asha@test.com', password: 'password1' }),
+    });
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, 'TOO_MANY_REQUESTS');
+  } finally {
+    config.authRateLimit = prev;
+    limited.close();
+  }
+});
+
+test('valid token for missing user returns 401 on /api/me and /api/tools/run', async () => {
+  const token = issueToken('u_deleted');
+  const me = await call('GET', '/api/me', { token });
+  assert.equal(me.status, 401);
+  assert.equal(me.body.error, 'UNAUTHORIZED');
+  const run = await call('POST', '/api/tools/run', { token, body: { tool: 'compress', fileId: 'f_1001' } });
+  assert.equal(run.status, 401);
+  assert.equal(run.body.error, 'UNAUTHORIZED');
 });
