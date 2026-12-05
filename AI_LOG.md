@@ -1,0 +1,2 @@
+AI wrong/incomplete #1: I told the AI that jobs were not sorted. After reading the code, sorting was already there and only the offset was wrong. Caught it when the AI showed line 138 already had the sort.
+AI wrong/incomplete #2: I told the AI to add --times to pay.mjs if missing. It already existed. Caught it because the AI checked the file first and no change was needed.

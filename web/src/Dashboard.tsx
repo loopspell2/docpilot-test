@@ -48,7 +48,10 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
     setBusyFile(fileId);
     setMessage('');
     try {
-      await api.runTool(tool, fileId);
+      const { credits } = await api.runTool(tool, fileId);
+      if (typeof credits === 'number') {
+        setMe((prev) => (prev ? { ...prev, credits } : prev));
+      }
       setMessage(`Done: ${tool}`);
       await loadJobs(page);
     } catch (e) {
